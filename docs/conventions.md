@@ -43,6 +43,21 @@ expensive to change later, so change them deliberately.
 - Every service exposes `GET /healthz` (liveness) and `GET /readyz` (dependencies).
   Spring uses `/actuator/health/{liveness,readiness}`.
 
+## External systems (Odoo and other ERPs)
+- Never reuse or recycle an entity id. ERP links live in the erp-connector's `external_refs`,
+  never as columns in other services.
+- Events carry a snapshot of the entity plus a `version`, so connectors don't call back.
+- Each entity has one system of record per ERP connection. Only that side writes a field.
+- Secrets are stored as references (env/Vault names), never as values in a database.
+
+## Actors (users and AI agents)
+- An actor is a user, a service or an agent. Agents are Keycloak clients with the `agent` role.
+  The gateway forwards `X-Actor-Type` and `X-Agent-ID`.
+- Every capability declares a risk level: `read`, `write` (reversible) or `commit`. A `commit`
+  called by an agent creates a proposal that a human approves. Services enforce this
+  themselves and never rely on the agent's own approval settings.
+- Every mutating endpoint accepts `dry_run` and an `Idempotency-Key`.
+
 ## Observability
 | Signal  | How | Where |
 |---------|-----|-------|

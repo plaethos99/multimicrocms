@@ -1,7 +1,8 @@
 # Handoff
 
 Where the project stands, how to get it running on a new machine, and what comes next.
-Read this, then [README.md](README.md) and [docs/conventions.md](docs/conventions.md).
+Read this, then [docs/PLAN.md](docs/PLAN.md) (the full design and roadmap, including the Odoo
+and AI-agent integrations), [README.md](README.md) and [docs/conventions.md](docs/conventions.md).
 
 ## The idea
 
@@ -82,8 +83,16 @@ The agreed order is:
 - **Phase 4+** – social, booking, subscriptions, media, geo/dispatch, gaming, and regulated
   finance last.
 
+Two requirements apply to every phase (details in [docs/PLAN.md](docs/PLAN.md), sections 7 and 8):
+- **Odoo ERP integration.** An `erp-connector` service with an Odoo adapter (JSON-2 for Odoo 19+,
+  XML-RPC for 18 and older), `external_refs` mapping, a configurable system of record for each
+  entity, and HMAC-signed webhooks from Odoo.
+- **AI agents.** An `agent-gateway` MCP server so Hypersuperfluid (DSH), Hermes Agent and other
+  MCP agents can operate the platform. Changes that commit go through human-approved proposals.
+  An `ai-service` lets packs call LLMs and agents.
+
 Phase 1 scope:
-1. **tenant-service** (Spring): tenants, websites, stores, store views, domains.
+1. **pack/tenant service** (Node): tenants, websites, stores, store views, domains, packs.
 2. **Postgres RLS**: every service sets `app.tenant_id` per transaction, and policies use
    `tenant_id = current_setting('app.tenant_id')::uuid`.
 3. **Pack engine**:
@@ -95,6 +104,13 @@ Phase 1 scope:
    - Taxonomies and terms, menus, media metadata.
 5. **gRPC** between services, using the contracts in `proto/`.
 6. **Next.js** admin and storefront, rendering pages from content plus the theme the pack chose.
+7. **Integration groundwork:**
+   - an `external_refs`-friendly design;
+   - events that carry entity snapshots plus `version`;
+   - OpenAPI from each service;
+   - the capability registry;
+   - agent clients in Keycloak;
+   - read-only MCP tools for content and packs.
 
 ## Repository map
 

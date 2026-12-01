@@ -118,10 +118,13 @@ The catalog service's tests run inside its Docker build (`mvn package`) and in C
 
 ## Roadmap
 
+The full design is in [docs/PLAN.md](docs/PLAN.md): packs, building blocks, tables, Odoo ERP
+integration and AI-agent (MCP) integration.
+
 | Phase | Scope |
 |-------|-------|
 | **0** ✅ | Foundation: gateway, 4-language services, outbox/inbox, Keycloak, full observability |
-| 1 | Pack engine + CMS (tenants, content types, attribute definitions, Next.js admin/storefront), Postgres RLS, gRPC |
-| 2 | Commerce: catalog, inventory, cart, order, payment, search → `bookshop` pack |
-| 3 | Marketplace + ledger → `fashion`, `electronics`; move to Kubernetes/Helm |
+| 1 | Pack engine + CMS (tenants, content types, attribute definitions, Next.js admin/storefront), Postgres RLS, gRPC; capability registry and read-only MCP tools |
+| 2 | Commerce: catalog, inventory, cart, order, payment, search → `bookshop` pack; Odoo connector v1; agent write tools with approvals |
+| 3 | Marketplace + ledger → `fashion`, `electronics`; ledger ↔ Odoo accounting; move to Kubernetes/Helm |
 | 4+ | Social, booking, subscriptions, media, geo/dispatch, gaming, then regulated finance |
