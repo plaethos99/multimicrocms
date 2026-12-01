@@ -1,0 +1,38 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+# Metric conventions every service follows (any language):
+#   http_server_requests_seconds{method,uri,status}  histogram
+#   outbox_pending_events                             gauge
+#   outbox_published_total                            counter
+# The scrape job name is the service name.
+scrape_configs:
+  - job_name: gateway
+    static_configs: [{ targets: ["gateway:8080"] }]
+
+  - job_name: content-service
+    static_configs: [{ targets: ["content-service:3000"] }]
+
+  - job_name: catalog-service
+    metrics_path: /actuator/prometheus
+    static_configs: [{ targets: ["catalog-service:8080"] }]
+
+  - job_name: reco-service
+    static_configs: [{ targets: ["reco-service:8000"] }]
+
+  - job_name: otel-collector
+    static_configs: [{ targets: ["otel-collector:8888"] }]
+
+  - job_name: redpanda
+    metrics_path: /public_metrics
+    static_configs: [{ targets: ["redpanda:9644"] }]
+
+  - job_name: keycloak
+    static_configs: [{ targets: ["keycloak:9000"] }]
+
+  - job_name: prometheus
+    static_configs: [{ targets: ["localhost:9090"] }]

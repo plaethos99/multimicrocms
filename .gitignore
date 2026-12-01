@@ -1,0 +1,24 @@
+# build output
+dist/
+target/
+bin/
+*.class
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+
+# local env & secrets
+.env
+infra/.env
+*.local.*
+
+# IDE / OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# local binaries
+*.exe

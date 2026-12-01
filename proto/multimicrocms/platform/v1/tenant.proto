@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package multimicrocms.platform.v1;
+
+option go_package = "github.com/multimicrocms/proto/gen/go/platform/v1;platformv1";
+option java_package = "com.multimicrocms.proto.platform.v1";
+option java_multiple_files = true;
+
+// Scope hierarchy borrowed from Magento: tenant -> website -> store -> store view.
+// Settings, prices and content can be overridden at each level.
+message Scope {
+  string tenant_id = 1;
+  string website_id = 2;     // optional
+  string store_id = 3;       // optional
+  string store_view_id = 4;  // optional (locale / language)
+}
+
+// Identity forwarded by the gateway as X-Tenant-ID / X-User-ID / X-User-Roles headers
+// (HTTP) or as gRPC metadata with the same lower-case keys.
+message CallerIdentity {
+  string tenant_id = 1;
+  string user_id = 2;
+  repeated string roles = 3;
+  string request_id = 4;
+}

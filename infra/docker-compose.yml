@@ -1,0 +1,268 @@
+# MultiMicroCMS - Phase 0 local stack
+# Usage (from repo root):  docker compose -f infra/docker-compose.yml up -d --build
+name: multimicrocms
+
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment=local
+
+x-svc-defaults: &svc-defaults
+  restart: unless-stopped
+  networks: [platform]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  # ───────────────────────────── Data & messaging ─────────────────────────────
+  postgres:
+    <<: *svc-defaults
+    mem_limit: 384m
+    image: postgres:16.4-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-platform_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:-platform_admin_dev}
+      POSTGRES_DB: postgres
+      # per-service credentials consumed by postgres/init/01-databases.sh
+      CONTENT_DB_PASSWORD: ${CONTENT_DB_PASSWORD:-content_dev}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_dev}
+      RECO_DB_PASSWORD: ${RECO_DB_PASSWORD:-reco_dev}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak_dev}
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    <<: *svc-defaults
+    mem_limit: 64m
+    image: redis:7.4.1-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["6379:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redpanda:
+    <<: *svc-defaults
+    image: redpandadata/redpanda:v24.2.7
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      # Redpanda grabs nearly all of the VM's RAM unless told otherwise
+      - --memory=512M
+      - --reserve-memory=0M
+      - --overprovisioned
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+      - --pandaproxy-addr=internal://0.0.0.0:8082,external://0.0.0.0:18082
+      - --advertise-pandaproxy-addr=internal://redpanda:8082,external://localhost:18082
+      - --schema-registry-addr=internal://0.0.0.0:8081,external://0.0.0.0:18081
+    mem_limit: 768m
+    ports: ["19092:19092", "18081:18081", "9644:9644"]
+    volumes: [redpandadata:/var/lib/redpanda/data]
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redpanda-console:
+    <<: *svc-defaults
+    image: redpandadata/console:v2.7.2
+    profiles: [tools]   # opt-in: --profile tools
+    mem_limit: 256m
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      KAFKA_SCHEMAREGISTRY_ENABLED: "true"
+      KAFKA_SCHEMAREGISTRY_URLS: http://redpanda:8081
+    ports: ["8085:8080"]
+    depends_on:
+      redpanda: { condition: service_healthy }
+
+  keycloak:
+    <<: *svc-defaults
+    image: quay.io/keycloak/keycloak:26.0.5
+    command: ["start-dev", "--import-realm"]
+    # opt-in (needs ~700 MB): --profile auth. Without it the gateway runs with anonymous tenants.
+    profiles: [auth]
+    mem_limit: 1g
+    environment:
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=70"
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_dev}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak_db
+      KC_DB_USERNAME: keycloak_svc
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak_dev}
+      # tokens always carry this issuer, whether fetched from the host or from inside the network
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_PORT: "8080"
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+    ports: ["8180:8080"]
+    volumes:
+      - ./keycloak/realm-multimicrocms.json:/opt/keycloak/data/import/realm-multimicrocms.json:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # ───────────────────────────── Observability ─────────────────────────────
+  otel-collector:
+    <<: *svc-defaults
+    mem_limit: 128m
+    image: otel/opentelemetry-collector-contrib:0.111.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: [./otel-collector/config.yaml:/etc/otelcol/config.yaml:ro]
+    ports: ["4317:4317", "4318:4318"]
+    depends_on: [tempo]
+
+  tempo:
+    <<: *svc-defaults
+    mem_limit: 256m
+    image: grafana/tempo:2.6.1
+    user: "0"  # dev only: avoids volume permission issues with the default uid 10001
+    command: ["-config.file=/etc/tempo/tempo.yaml"]
+    volumes:
+      - ./tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
+      - tempodata:/var/tempo
+    ports: ["3200:3200"]
+
+  loki:
+    <<: *svc-defaults
+    mem_limit: 256m
+    image: grafana/loki:3.2.1
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports: ["3100:3100"]
+    volumes: [lokidata:/loki]
+
+  alloy:
+    <<: *svc-defaults
+    mem_limit: 128m
+    image: grafana/alloy:v1.4.2
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports: ["12345:12345"]
+    depends_on: [loki]
+
+  prometheus:
+    <<: *svc-defaults
+    mem_limit: 256m
+    image: prom/prometheus:v2.55.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-remote-write-receiver   # Tempo pushes service-graph & span metrics
+      - --enable-feature=exemplar-storage
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - promdata:/prometheus
+    ports: ["9090:9090"]
+
+  grafana:
+    <<: *svc-defaults
+    mem_limit: 256m
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin_dev}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_FEATURE_TOGGLES_ENABLE: traceqlEditor
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    ports: ["3000:3000"]
+    depends_on: [prometheus, loki, tempo]
+
+  # ───────────────────────────── Platform services ─────────────────────────────
+  gateway:
+    <<: *svc-defaults
+    mem_limit: 64m
+    build: ../gateway
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: gateway
+      PORT: "8080"
+      REDIS_ADDR: redis:6379
+      RATE_LIMIT_PER_MINUTE: "600"
+      AUTH_MODE: ${AUTH_MODE:-optional}   # off | optional | required
+      JWKS_URL: http://keycloak:8080/realms/multimicrocms/protocol/openid-connect/certs
+      JWT_ISSUER: http://localhost:8180/realms/multimicrocms
+      DEFAULT_TENANT_ID: 0192f0c0-0000-7000-8000-000000000001
+      ROUTES: /api/content=http://content-service:3000,/api/catalog=http://catalog-service:8080,/api/reco=http://reco-service:8000
+    ports: ["8080:8080"]
+    depends_on:
+      redis: { condition: service_healthy }
+
+  content-service:
+    <<: *svc-defaults
+    mem_limit: 256m
+    build: ../services/content-service
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: content-service
+      PORT: "3000"
+      KAFKAJS_NO_PARTITIONER_WARNING: "1"
+      DATABASE_URL: postgres://content_svc:${CONTENT_DB_PASSWORD:-content_dev}@postgres:5432/content_db
+      KAFKA_BROKERS: redpanda:9092
+      CATALOG_URL: http://catalog-service:8080
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
+  catalog-service:
+    <<: *svc-defaults
+    build: ../services/catalog-service
+    mem_limit: 512m
+    environment:
+      OTEL_SERVICE_NAME: catalog-service
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: http://otel-collector:4318/v1/traces
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/catalog_db
+      SPRING_DATASOURCE_USERNAME: catalog_svc
+      SPRING_DATASOURCE_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_dev}
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      RECO_URL: http://reco-service:8000
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
+  reco-service:
+    <<: *svc-defaults
+    mem_limit: 256m
+    build: ../services/reco-service
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: reco-service
+      DATABASE_URL: postgresql://reco_svc:${RECO_DB_PASSWORD:-reco_dev}@postgres:5432/reco_db
+      KAFKA_BROKERS: redpanda:9092
+      CONSUME_TOPICS: content.events,catalog.events
+    depends_on:
+      postgres: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+
+networks:
+  platform: {}
+
+volumes:
+  pgdata: {}
+  redisdata: {}
+  redpandadata: {}
+  tempodata: {}
+  lokidata: {}
+  promdata: {}
+  grafanadata: {}

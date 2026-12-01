@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package multimicrocms.platform.v1;
+
+option go_package = "github.com/multimicrocms/proto/gen/go/platform/v1;platformv1";
+option java_package = "com.multimicrocms.proto.platform.v1";
+option java_multiple_files = true;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+// Event is the CloudEvents 1.0 envelope every service publishes to Kafka.
+//
+// Phase 0 publishes this envelope as JSON (CloudEvents "structured mode", content-type
+// application/cloudevents+json). Phase 1 switches `data` to typed Protobuf messages
+// registered in the Redpanda schema registry; the envelope fields stay identical.
+message Event {
+  string specversion = 1;                 // always "1.0"
+  string id = 2;                          // UUIDv7 of the outbox row; consumers dedupe on it
+  string source = 3;                      // e.g. /services/catalog-service
+  string type = 4;                        // reverse-DNS + version: com.multimicrocms.catalog.product.created.v1
+  google.protobuf.Timestamp time = 5;
+  string datacontenttype = 6;
+  string tenantid = 7;                    // CloudEvents extension attribute: owning tenant
+  google.protobuf.Struct data = 8;
+}

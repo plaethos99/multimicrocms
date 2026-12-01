@@ -1,0 +1,85 @@
+{
+  "realm": "multimicrocms",
+  "enabled": true,
+  "displayName": "MultiMicroCMS (local dev)",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 900,
+  "roles": {
+    "realm": [
+      { "name": "platform-admin", "description": "Manages tenants and packs" },
+      { "name": "tenant-admin", "description": "Manages one tenant's stores" },
+      { "name": "customer", "description": "Storefront shopper" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "storefront",
+      "name": "Next.js storefront and admin",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:3001/*", "http://localhost:3002/*"],
+      "webOrigins": ["+"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "tenant_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": {
+            "claim.name": "tenant_id",
+            "claim.value": "0192f0c0-0000-7000-8000-000000000001",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "dev-cli",
+      "name": "LOCAL DEV ONLY - password grant for curl testing",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "tenant_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": {
+            "claim.name": "tenant_id",
+            "claim.value": "0192f0c0-0000-7000-8000-000000000001",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "demo-admin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Admin",
+      "email": "demo-admin@example.test",
+      "credentials": [ { "type": "password", "value": "demo-admin-dev", "temporary": false } ],
+      "realmRoles": ["platform-admin", "tenant-admin"]
+    },
+    {
+      "username": "demo-customer",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Demo",
+      "lastName": "Customer",
+      "email": "demo-customer@example.test",
+      "credentials": [ { "type": "password", "value": "demo-customer-dev", "temporary": false } ],
+      "realmRoles": ["customer"]
+    }
+  ]
+}
